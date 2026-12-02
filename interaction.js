@@ -1,0 +1,54 @@
+// Scenario additions; all state lives in the existing save object.
+const originalAction=action,originalChoices=choices,originalTime=time;
+const scatterSpecs={phone:{name:'手機',flag:'hasPhone',x:1.15,z:.6,color:'#667579'},lighter:{name:'打火機',flag:'hasLighter',x:-1.25,z:-1.25,color:'#bb7753'},book:{name:'書本',flag:'hasBook',x:1.25,z:-1.5,color:'#73564c'},flashlight:{name:'手電筒',flag:'hasFlashlight',x:-1.2,z:2,color:'#9da99d'}};
+function ensureScenario(){S.flags??={};if(S.c&&S.c.sleight===undefined)S.c.sleight=10;if(S.c&&S.c.occult===undefined)S.c.occult=5;if(S.flags.light&&!('activeLight' in S.flags)){S.flags.hasPhone=true;S.flags.activeLight='phone'}if(S.flags.cab&&!('coverOpen' in S.flags))S.flags.coverOpen=true;if(!S.scattered){S.scattered={};for(let id of Object.keys(scatterSpecs))S.scattered[id]=3+Math.floor(Math.random()*4)}}
+function addInteraction(text){S.history.unshift(text);S.history=S.history.slice(0,18)}
+function extraTurn(){return time()}
+function weaponDamage(){let d=roll(8),bonus=S.c.derived?.db||'0',extra=0;if(/^[-]?\d+$/.test(bonus))extra=Number(bonus);else{let m=bonus.match(/^\+(\d+)D(\d+)$/i);if(m)for(let i=0;i<Number(m[1]);i++)extra+=roll(Number(m[2]))}return Math.max(0,d+extra)}
+function damageMonster(amount,kind){let hp=typeof S.monsterHP==='number'?S.monsterHP:12;S.monsterHP=Math.max(0,hp-amount);addInteraction(`${kind}造成 ${amount} 點傷害（怪物剩餘 ${S.monsterHP}）。`);if(S.monsterHP===0){S.flags.monsterDefeated=true;S.flags.chasing=false;S.flags.alert=false;S.flags.passed=true;say(`你造成了 ${amount} 點傷害。怪物倒下，你抓住機會通過車廂。`)}else{S.flags.alert=true;S.flags.chasing=true;say(`你造成了 ${amount} 點傷害。怪物仍在靠近，車廂裡的聲響也越來越大。`)}}
+function startChase(){S.flags.monster=true;S.flags.alert=true;S.flags.chasing=true;S.flags.passed=false;S.chasePos={x:0,z:-1.8};S.chaseCooldown=1.5}
+function enterMonsterCar(forced=false){let ok=check('stealth');if(!forced)move(2);if(ok){S.flags.entryStealth=true;S.flags.alert=false;S.flags.chasing=false;say('你屏住呼吸，小心通過車門，黑暗中的呼吸聲暫時沒有朝你靠近。')}else{startChase();say('你的腳步驚動了車廂內的身影。怪物聽到聲響，正朝你追來！')}return ok}
+time=function(){let old=S.car,result=originalTime();if(old===3&&S.car===2&&!S.ending)enterMonsterCar(true);return result};
+function strengthOpposed(){let target=Math.min(100,(S.c.str||0)+20),npc=40,a=roll(100),b=roll(100);function grade(r,t){if(r===100||(r>=96&&t<50)||r>t)return 0;if(r===1)return 4;if(r<=Math.floor(t/5))return 3;if(r<=Math.floor(t/2))return 2;return 1}let ga=grade(a,target),gb=grade(b,npc),success=ga>0&&(ga>gb||(ga===gb&&target>=npc));queueDie('力量（含 +20）',a,target);queueDie('乘務員力量',b,npc);addInteraction(`力量對抗：${a}/${target}，乘務員 ${b}/${npc}，${success?'成功':'失敗'}。`);return success}
+function openCover(){S.flags.coverOpen=true;if(S.flags.carry&&!S.flags.driverConvinced&&!S.flags.driverAware&&!S.flags.driverSecured){S.flags.driverIntervening=true;say('防護罩打開了。乘務員伸手想要停下列車，你必須先阻止或說服他。')}else say('防護罩打開了。面板上有兩支拉桿與磨損的標記。')}
+function driverStop(){S.flags.driverIntervening=false;end('c','attendant')}
+action=function(id){if(!S||S.ending)return;ensureScenario();
+ if(S.flags.driverHeld&&!S.flags.driverSecured&&!S.flags.driverConvinced&&['inspect_controls','driver_ask','leave_console','return3'].includes(id)){driverStop();return}
+ if(id==='search_body'){if(!S.flags.attendantDead||S.flags.bodySearched||!canInvestigate('body'))return;if(!(S.car===4||S.flags.bodyCarried)||!extraTurn())return;if(itemCheck('body','sleight')){S.flags.bodySearched=true;S.flags.stationDocs=true;S.flags.panelKey=true;add('找到站務資料與控制台鑰匙');say('你在乘務員身上找到行車班表、交接紀錄、乘務員證，以及打開控制台防護罩的鑰匙。')}else say(canInvestigate('body')?'你翻找乘務員的口袋，暫時沒有找到有用的東西。':'你已仔細翻遍乘務員的口袋，沒有找到更多東西。');return}
+ if(id==='carry_body'){if(S.car!==4||!S.flags.attendantDead||S.flags.bodyCarried||S.flags.bodyThrown)return;S.flags.bodyCarried=true;say('你背起乘務員冰冷的遺體，繼續前進。');return}
+ if(id==='throw_body'){if(S.car!==2||!S.flags.bodyCarried||S.flags.monsterDefeated)return;S.flags.bodyCarried=false;S.flags.bodyThrown=true;S.flags.chasing=false;S.flags.alert=false;S.flags.encounterActive=false;S.flags.passed=true;S.chasePos={x:0,z:2.5};say('你將乘務員的遺體拋向車廂另一側。怪物被聲響吸引，你趁機向前門逃去。');return}
+ if(id==='window_look'){say('車窗外漆黑一片，什麼都看不到。');return}
+ if(id==='window_out'||id==='window_in'||id==='window_spot'){S.flags.outside=false;say('車窗外漆黑一片，什麼都看不到。');return}
+ if(id==='lookback'){S.seen.lookback=true;S.flags.rearDanger=true;add('後方傳來不尋常的聲響');say('你從後方車門望去，玻璃外只有黑暗。門後傳來令人不安的碎裂聲。');return}
+ if(id==='back'){originalAction(id);if(!S.ending)S.flags.rearDanger=true;return}
+ if(id==='door_paper'){if(S.flags.doorPaperRemoved)return;if(!extraTurn())return;S.flags.doorPaperRemoved=true;if(!sanity([4],[6]))return;say('你揭下覆蓋車門的報紙。玻璃另一側的輪廓與零散殘骸，讓你的呼吸一滯。');return}
+ if(id==='gate_sneak'){if(S.car===3)enterMonsterCar();return}
+ if(id.startsWith('take_scatter_')){let key=id.slice(13),spec=scatterSpecs[key];if(!spec||S.flags[spec.flag]||S.scattered?.[key]!==S.car)return;if(!extraTurn())return;S.flags[spec.flag]=true;say(`你撿起了${spec.name}。${key==='book'?'封面已經磨損，紙頁散發著淡淡的潮味。':'它被遺落在空蕩的車廂裡。'}`);return}
+ if(id==='toggle_phone'||id==='toggle_lighter'||id==='toggle_flashlight'){let key=id.slice(7),spec=scatterSpecs[key];if(!spec||!S.flags[spec.flag])return;S.flags.activeLight=S.flags.activeLight===key?null:key;S.flags.light=!!S.flags.activeLight;say(S.flags.activeLight?`你打開${spec.name}的光源，周圍稍微明亮了。`:`你關閉了${spec.name}的光源。`);return}
+ if(id==='seat_take'){if(S.flags.seatCloth)return;if(!extraTurn())return;if(check('str')){S.flags.seatCloth=true;S.flags.seatFrame=true;S.flags.seatCar=S.car;say('你使勁扯開座椅，拆下了一塊椅布與一段金屬椅架。')}else say('你用力拉扯座椅，固定件卻紋絲不動。');return}
+ if(id==='take_bat'){if(S.flags.bat)return;if(!extraTurn())return;S.flags.bat=true;say('你從行李旁撿起一支球棒。握在手中時，它沉甸甸的。');return}
+ if(id==='take_case'){if(S.flags.suitcaseTaken)return;if(!extraTurn())return;if(check('str')){S.flags.suitcase=true;S.flags.suitcaseTaken=true;say('你吃力地提起行李箱，將它帶在身邊。')}else say('行李箱太重，你一時無法把它提起來。');return}
+ if(id==='bat_attack'){if(S.car!==2||!S.flags.bat||S.flags.monsterDefeated)return;if(!S.flags.monster){S.flags.monster=true;if(!sanity(1,[6]))return}if(check('str'))damageMonster(weaponDamage(),'球棒');else{startChase();say('你揮棒落空，聲響讓怪物注意到你。')}return}
+ if(id==='case_throw'){if(S.car!==2||!S.flags.suitcase||S.flags.monsterDefeated)return;if(!S.flags.monster){S.flags.monster=true;if(!sanity(1,[6]))return}S.flags.suitcase=false;if(check('throw'))damageMonster(roll(6),'行李箱');else{startChase();say('行李箱沒有砸中怪物，撞擊聲卻吸引了它的注意。')}return}
+ if(id==='cover_unlock'){if(!(S.flags.key||S.flags.panelKey)||S.flags.coverOpen)return;openCover();return}
+ if(id==='cover_break'){if(S.flags.coverOpen||!(S.flags.bat||S.flags.seatFrame||hasCarriedItem('扳手')||hasCarriedItem('螺絲起子')))return;if(check('str')){S.flags.coverBroken=true;openCover()}else say('你用工具猛擊防護罩，卻沒能把它打開。');return}
+ if(id==='cover_inspect'){say('兩支拉桿被鎖在防護罩下。可以用鑰匙打開，或用堅硬的物品擊碎。');return}
+ if(id==='driver_talk'||id==='driver_charm'){if(check(id==='driver_talk'?'talk':'charm')){S.flags.driverConvinced=true;S.flags.driverIntervening=false;say('你勸住了乘務員。他雖然仍然恐懼，卻同意先讓你判斷。')}else driverStop();return}
+ if(id==='driver_warn'){if(check('talk')){S.flags.driverAware=true;S.flags.driverIntervening=false;say('你描述後方異常的聲響。乘務員相信後方有危險，遲疑地將判斷交給你。')}else driverStop();return}
+ if(id==='driver_force'){if(strengthOpposed()){S.flags.driverHeld=true;S.flags.driverIntervening=false;say('你暫時制住受傷的乘務員。他仍想停車；你可以將他安置在碰不到操控台的地方。')}else driverStop();return}
+ if(id==='secure_driver'){S.flags.driverSecured=true;S.flags.driverHeld=false;say('你將乘務員安置到碰不到操控台的位置。他仍堅持應該停車。');return}
+ if(id==='driver_ask'){if(!S.flags.carry||!S.flags.awake)return;S.flags.controlsKnown=true;add('駕駛台基本操作');say('乘務員解釋：左桿是煞車與起步裝置；右桿往下是加速，往上是減速。');return}
+ if(id==='inspect_controls'){if(check('electronics')){S.flags.controlsKnown=true;add('駕駛台基本操作');say('你辨認出磨損的電路與標記：左桿控制煞車及起步，右桿往下加速、往上減速。')}else say('標記與電路過於複雜，你無法確定拉桿方向的作用。');return}
+ if(id==='lever_up'||id==='lever_down'){if(!S.flags.coverOpen||S.flags.driverIntervening)return;if(S.flags.carry&&!S.flags.driverConvinced&&!S.flags.driverAware&&!S.flags.driverSecured&&!S.flags.driverHeld){driverStop();return}if(id==='lever_up')end('c');else end('a');return}
+ if(id==='leave_console'){say('你暫時離開了操控台，防護罩仍保持打開。');return}
+ if(id==='light'){if(S.flags.hasPhone)action('toggle_phone');else say('你還沒有找到手機。');return}
+ if(id==='return3'&&S.car===2){S.flags.chasing=false;return originalAction(id)}
+ if(id==='lure'||id==='escape'){S.flags.chasing=false;return originalAction(id)}
+ return originalAction(id)
+};
+choices=function(){if(!S||S.ending)return [];ensureScenario();let a=originalChoices().filter(([id])=>!['light','cab','accelerate','stop','doorlook'].includes(id));if(S.car===3){a=a.filter(([id])=>id!=='go');a.push(['gate_sneak','小心通過前方車門（潛行）']);if(!S.flags.doorPaperRemoved)a.push(['door_paper','取下遮住玻璃的報紙']);else if(canInvestigate('doorlook'))a.push(['doorlook',`觀察前方車廂（${S.investigations?.doorlook?.attempts||0}/3）`]);if(!S.flags.bat&&!S.flags.batTaken)a.push(['take_bat','撿起球棒']);if(!S.flags.suitcaseTaken)a.push(['take_case','拿起行李箱（力量）'])}
+ if(S.flags.attendantDead){a=a.filter(([id])=>!['wake','talkatt','carry','first'].includes(id));if(!S.flags.bodyThrown&&!S.flags.bodySearched&&(S.car===4||S.flags.bodyCarried)&&canInvestigate('body'))a.push(['search_body',`搜查乘務員遺體（妙手 ${S.investigations?.body?.attempts||0}/3）`]);if(S.car===4&&!S.flags.bodyCarried&&!S.flags.bodyThrown)a.push(['carry_body','背起乘務員遺體']);if(S.car===2&&S.flags.bodyCarried&&!S.flags.monsterDefeated)a.push(['throw_body','拋出乘務員遺體吸引怪物'])}
+ if(!S.flags.seatCloth&&!S.flags.seatRemoved&&S.car!==1)a.push(['seat_take','拆下椅布與椅架（力量）']);if(S.car>=3&&S.car<=6)a.push(['window_look','查看車窗外']);for(let [key,spec] of Object.entries(scatterSpecs))if(S.scattered[key]===S.car&&!S.flags[spec.flag])a.push(['take_scatter_'+key,'拾取'+spec.name]);
+ if(S.car===2&&!S.flags.monsterDefeated){if(S.flags.bat)a.push(['bat_attack','用球棒攻擊怪物（力量）']);if(S.flags.suitcase)a.push(['case_throw','投擲行李箱攻擊怪物（投擲）'])}
+ if(S.car===1){a=a.filter(([id])=>id!=='return3');if(!S.flags.coverOpen){a.push(['cover_inspect','檢查拉桿防護罩']);if(S.flags.key||S.flags.panelKey)a.push(['cover_unlock','用鑰匙打開防護罩']);if(S.flags.bat||S.flags.seatFrame||hasCarriedItem('扳手')||hasCarriedItem('螺絲起子'))a.push(['cover_break','用鈍器擊碎防護罩（力量）']);a.push(['return3','返回二號車廂'])}else if(S.flags.driverIntervening){a.push(['driver_charm','以魅惑勸阻乘務員']);a.push(['driver_talk','以話術勸阻乘務員']);if(S.flags.rearDanger||S.flags.mouthSeen)a.push(['driver_warn','告知乘務員後方的危險（話術）']);a.push(['driver_force','用力量對抗乘務員（+20）'])}else{if(S.flags.driverHeld&&!S.flags.driverSecured)a.push(['secure_driver','把乘務員安置在操控台外']);if(!S.flags.controlsKnown){a.push(['inspect_controls','觀察面板（電子學）']);if(S.flags.carry&&S.flags.awake)a.push(['driver_ask','詢問乘務員操作方式'])}a.push(['lever_up','將右側拉桿往上推']);a.push(['lever_down','將右側拉桿往下拉']);a.push(['leave_console','暫離操控台']);a.push(['return3','返回二號車廂'])}}
+ return a};
